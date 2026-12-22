@@ -1,41 +1,131 @@
 <!doctype html>
+
 <html lang="id">
+
 <head>
+
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+
 <title>Scanner Barcode LKS Cipasung</title>
+
 <style>
+
 :root{font-family:Inter,system-ui,-apple-system,sans-serif;color:#f5f4e8;background:#151a17}*{box-sizing:border-box}body{margin:0;padding:20px;max-width:640px;margin-inline:auto}.panel{background:#202820;border:1px solid #46513e;border-radius:20px;padding:20px;box-shadow:0 12px 36px #0004}h1{font-size:21px;margin:0 0 8px}p{color:#c5cbb8;line-height:1.5;font-size:14px}video{width:100%;max-height:58vh;object-fit:cover;background:#080b09;border-radius:14px;margin:12px 0}button,input{width:100%;padding:13px 14px;border-radius:11px;border:1px solid #667354;font:inherit;margin-top:10px}button{background:#c8d17c;color:#202619;font-weight:700;border:0;cursor:pointer}input{background:#141a15;color:#fff}.muted{font-size:12px;color:#bdc5b3;min-height:20px}.row{display:flex;gap:8px}.row button{flex:1}.small{font-size:11px;color:#9ca68f}
+
 </style>
+
 <script src="https://unpkg.com/@zxing/browser@0.1.5/umd/index.min.js"></script>
+
 </head>
+
 <body><main class="panel">
+
 <h1>Scanner Barcode LKS Cipasung</h1>
-<p>Arahkan kamera ke QR/barcode peserta. Setelah terbaca, hasil akan dikirim kembali ke aplikasi LKS.</p>
+
+<p>Arahkan kamera ke QR/barcode peserta. Setelah terbaca, hasil akan dikirim kembali ke aplikasi LKS jika scanner dibuka dari aplikasi.</p>
+
 <video id="video" autoplay muted playsinline></video>
+
 <div id="status" class="muted">Menyiapkan scanner...</div>
+
 <input id="manual" placeholder="Atau masukkan kode peserta secara manual">
+
 <div class="row"><button id="send">Kirim Kode</button><button id="close" type="button">Tutup</button></div>
+
 <p class="small">Jika kamera tidak terbuka, izinkan Camera pada pengaturan situs halaman ini dan muat ulang.</p>
+
 </main>
+
 <script>
+
 (function(){
+
  const params=new URLSearchParams(location.search), nonce=params.get('nonce')||'', parentOrigin=params.get('parentOrigin')||'';
+
  const video=document.getElementById('video'), status=document.getElementById('status'), manual=document.getElementById('manual');
+
  let stream=null, reader=null, detectorTimer=null, sent=false;
+
  function stop(){if(detectorTimer)clearInterval(detectorTimer);detectorTimer=null;if(reader){try{reader.reset()}catch(e){}reader=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.srcObject=null;}
- function send(code){if(sent||!code)return;sent=true;stop();status.textContent='Barcode terbaca. Mengirim hasil ke aplikasi LKS...';if(window.opener&&!window.opener.closed&&parentOrigin){window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce,code:String(code)},parentOrigin);status.textContent='Kode berhasil dikirim. Jendela ini dapat ditutup.';}else{status.textContent='Aplikasi utama tidak terhubung. Salin kode berikut: '+code;manual.value=code;sent=false;}}
- async function start(){
-  if(!nonce||!parentOrigin){status.textContent='Halaman ini harus dibuka melalui tombol Scan Barcode pada aplikasi LKS. Buka aplikasi LKS, pilih Absensi, lalu tekan Scan Barcode.';return}
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status.textContent='Browser tidak menyediakan akses kamera. Pastikan halaman dibuka melalui HTTPS.';return}
-  try{
-   stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});video.srcObject=stream;await video.play();status.textContent='Kamera aktif. Arahkan ke QR/barcode.';
-   if('BarcodeDetector' in window){let formats=['qr_code','code_128','code_39','ean_13','ean_8'];let supported=await BarcodeDetector.getSupportedFormats();formats=formats.filter(x=>supported.includes(x));const detector=new BarcodeDetector({formats});detectorTimer=setInterval(async()=>{if(sent||video.readyState<2)return;try{const codes=await detector.detect(video);if(codes.length)send(codes[0].rawValue)}catch(e){}},300)}
-   else if(window.ZXingBrowser&&window.ZXingBrowser.BrowserMultiFormatReader){reader=new ZXingBrowser.BrowserMultiFormatReader();reader.decodeFromVideoElement(video,(result)=>{if(result)send(result.getText())});}
-   else status.textContent='Kamera aktif, tetapi decoder barcode tidak tersedia. Gunakan input manual.';
-  }catch(e){const n=e&&e.name;status.textContent=n==='NotAllowedError'?'Izin kamera pada halaman scanner ditolak. Klik pengaturan situs di address bar, izinkan Camera, lalu muat ulang halaman.':n==='NotFoundError'?'Kamera tidak ditemukan pada perangkat.':n==='NotReadableError'?'Kamera sedang digunakan aplikasi lain.':n==='SecurityError'?'Akses kamera diblokir oleh kebijakan keamanan halaman.':'Gagal membuka kamera: '+(e.message||n||e);}
+
+ function send(code){
+
+  if(sent||!code)return;
+
+  sent=true;stop();
+
+  if(window.opener&&!window.opener.closed&&parentOrigin){
+
+   status.textContent='Barcode terbaca. Mengirim hasil ke aplikasi LKS...';
+
+   window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce,code:String(code)},parentOrigin);
+
+   status.textContent='Kode berhasil dikirim. Jendela ini dapat ditutup.';
+
+  }else{
+
+   status.textContent='Kode terbaca: '+String(code)+'. Scanner dibuka mandiri; salin kode ini ke aplikasi LKS.';
+
+   manual.value=String(code);manual.focus();sent=false;
+
+  }
+
  }
+
+ async function start(){
+
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+
+   status.textContent='Browser tidak menyediakan akses kamera. Pastikan halaman dibuka melalui HTTPS dan gunakan browser terbaru.';return;
+
+  }
+
+  try{
+
+   stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
+
+   video.srcObject=stream;await video.play();status.textContent='Kamera aktif. Arahkan ke QR/barcode.';
+
+   if('BarcodeDetector' in window){
+
+    let formats=['qr_code','code_128','code_39','ean_13','ean_8'];
+
+    let supported=await BarcodeDetector.getSupportedFormats();formats=formats.filter(x=>supported.includes(x));
+
+    if(formats.length){
+
+     const detector=new BarcodeDetector({formats});
+
+     detectorTimer=setInterval(async()=>{if(sent||video.readyState<2)return;try{const codes=await detector.detect(video);if(codes.length)send(codes[0].rawValue)}catch(e){}},300);
+
+    }else status.textContent='Kamera aktif, format barcode tidak didukung browser. Gunakan input manual.';
+
+   }else if(window.ZXingBrowser&&window.ZXingBrowser.BrowserMultiFormatReader){
+
+    reader=new ZXingBrowser.BrowserMultiFormatReader();
+
+    reader.decodeFromVideoElement(video,(result)=>{if(result)send(result.getText())});
+
+   }else status.textContent='Kamera aktif, tetapi decoder barcode tidak tersedia. Gunakan input manual.';
+
+  }catch(e){
+
+   const n=e&&e.name;
+
+   status.textContent=n==='NotAllowedError'?'Izin kamera ditolak. Klik ikon pengaturan/gembok di address bar, ubah Camera menjadi Allow, lalu muat ulang halaman.':n==='NotFoundError'?'Kamera tidak ditemukan pada perangkat.':n==='NotReadableError'?'Kamera sedang digunakan aplikasi lain.':n==='SecurityError'?'Akses kamera diblokir oleh kebijakan keamanan halaman.':'Gagal membuka kamera: '+(e.message||n||e);
+
+  }
+
+ }
+
  document.getElementById('send').addEventListener('click',()=>send(manual.value.trim()));
+
  document.getElementById('close').addEventListener('click',()=>{stop();window.close();});
- window.addEventListener('beforeunload',stop);start();
+
+ window.addEventListener('beforeunload',stop);
+
+ start();
+
 })();
+
 </script></body></html>
