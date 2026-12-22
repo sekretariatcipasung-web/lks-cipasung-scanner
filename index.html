@@ -25,7 +25,7 @@
  function stop(){if(detectorTimer)clearInterval(detectorTimer);detectorTimer=null;if(reader){try{reader.reset()}catch(e){}reader=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.srcObject=null;}
  function send(code){if(sent||!code)return;sent=true;stop();status.textContent='Barcode terbaca. Mengirim hasil ke aplikasi LKS...';if(window.opener&&!window.opener.closed&&parentOrigin){window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce,code:String(code)},parentOrigin);status.textContent='Kode berhasil dikirim. Jendela ini dapat ditutup.';}else{status.textContent='Aplikasi utama tidak terhubung. Salin kode berikut: '+code;manual.value=code;sent=false;}}
  async function start(){
-  if(!nonce||!parentOrigin){status.textContent='Parameter koneksi tidak lengkap. Buka scanner dari tombol Scan di aplikasi LKS.';return}
+  if(!nonce||!parentOrigin){status.textContent='Halaman ini harus dibuka melalui tombol Scan Barcode pada aplikasi LKS. Buka aplikasi LKS, pilih Absensi, lalu tekan Scan Barcode.';return}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status.textContent='Browser tidak menyediakan akses kamera. Pastikan halaman dibuka melalui HTTPS.';return}
   try{
    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});video.srcObject=stream;await video.play();status.textContent='Kamera aktif. Arahkan ke QR/barcode.';
