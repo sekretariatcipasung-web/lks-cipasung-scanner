@@ -22,17 +22,19 @@
 
 <h1>Scanner Barcode LKS Cipasung</h1>
 
-<p>Arahkan kamera ke QR/barcode peserta. Setelah terbaca, hasil akan dikirim kembali ke aplikasi LKS jika scanner dibuka dari aplikasi.</p>
+<p>Arahkan kamera ke QR/barcode peserta satu per satu. Scanner akan tetap menyala setelah setiap barcode terbaca.</p>
 
 <video id="video" autoplay muted playsinline></video>
 
 <div id="status" class="muted">Menyiapkan scanner...</div>
 
+<div id="lastRead" class="muted">Belum ada barcode terbaca.</div>
+
 <input id="manual" placeholder="Atau masukkan kode peserta secara manual">
 
-<div class="row"><button id="send">Kirim Kode</button><button id="close" type="button">Tutup</button></div>
+<div class="row"><button id="send">Kirim Kode Manual</button><button id="close" type="button">Tutup Scanner</button></div>
 
-<p class="small">Jika kamera tidak terbuka, izinkan Camera pada pengaturan situs halaman ini dan muat ulang.</p>
+<p class="small">Scanner tetap aktif sampai tombol Tutup Scanner ditekan atau jendela ditutup.</p>
 
 </main>
 
@@ -42,31 +44,51 @@
 
  const params=new URLSearchParams(location.search), nonce=params.get('nonce')||'', parentOrigin=params.get('parentOrigin')||'';
 
- const video=document.getElementById('video'), status=document.getElementById('status'), manual=document.getElementById('manual');
+ const video=document.getElementById('video'), status=document.getElementById('status'), manual=document.getElementById('manual'), lastRead=document.getElementById('lastRead');
 
- let stream=null, reader=null, detectorTimer=null, sent=false;
+ let stream=null, reader=null, detectorTimer=null, stopped=false;
 
- function stop(){if(detectorTimer)clearInterval(detectorTimer);detectorTimer=null;if(reader){try{reader.reset()}catch(e){}reader=null}if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}video.srcObject=null;}
+ const lastSent=new Map();
+
+ function stop(){
+
+  stopped=true;
+
+  if(detectorTimer)clearInterval(detectorTimer);detectorTimer=null;
+
+  if(reader){try{reader.reset()}catch(e){}reader=null}
+
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+
+  video.srcObject=null;
+
+ }
 
  function send(code){
 
-  if(sent||!code)return;
+  code=String(code||'').trim(); if(!code)return;
 
-  sent=true;stop();
+  const now=Date.now(), previous=lastSent.get(code)||0;
+
+  // Abaikan pengulangan hasil barcode yang sama selama 2,5 detik akibat kamera masih melihat kode yang sama.
+
+  if(now-previous<2500)return;
+
+  lastSent.set(code,now);
+
+  lastRead.textContent='Terakhir terbaca: '+code+' — '+new Date().toLocaleTimeString('id-ID');
 
   if(window.opener&&!window.opener.closed&&parentOrigin){
 
-   status.textContent='Barcode terbaca. Mengirim hasil ke aplikasi LKS...';
+   window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce,code},parentOrigin);
 
-   window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce,code:String(code)},parentOrigin);
-
-   status.textContent='Kode berhasil dikirim. Jendela ini dapat ditutup.';
+   status.textContent='Berhasil mengirim '+code+'. Arahkan kamera ke barcode peserta berikutnya.';
 
   }else{
 
-   status.textContent='Kode terbaca: '+String(code)+'. Scanner dibuka mandiri; salin kode ini ke aplikasi LKS.';
+   manual.value=code;
 
-   manual.value=String(code);manual.focus();sent=false;
+   status.textContent='Kode terbaca. Aplikasi utama tidak terhubung; salin kode dari kolom untuk pencatatan manual.';
 
   }
 
@@ -76,7 +98,7 @@
 
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
 
-   status.textContent='Browser tidak menyediakan akses kamera. Pastikan halaman dibuka melalui HTTPS dan gunakan browser terbaru.';return;
+   status.textContent='Browser tidak menyediakan akses kamera. Pastikan halaman dibuka melalui HTTPS.';return;
 
   }
 
@@ -84,7 +106,7 @@
 
    stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'}}});
 
-   video.srcObject=stream;await video.play();status.textContent='Kamera aktif. Arahkan ke QR/barcode.';
+   video.srcObject=stream;await video.play();status.textContent='Kamera aktif. Siap memindai banyak barcode.';
 
    if('BarcodeDetector' in window){
 
@@ -96,31 +118,37 @@
 
      const detector=new BarcodeDetector({formats});
 
-     detectorTimer=setInterval(async()=>{if(sent||video.readyState<2)return;try{const codes=await detector.detect(video);if(codes.length)send(codes[0].rawValue)}catch(e){}},300);
+     detectorTimer=setInterval(async()=>{
 
-    }else status.textContent='Kamera aktif, format barcode tidak didukung browser. Gunakan input manual.';
+      if(stopped||video.readyState<2)return;
+
+      try{const codes=await detector.detect(video);if(codes.length)send(codes[0].rawValue)}catch(e){}
+
+     },300);
+
+    }else status.textContent='Kamera aktif, tetapi format barcode tidak didukung. Gunakan input manual.';
 
    }else if(window.ZXingBrowser&&window.ZXingBrowser.BrowserMultiFormatReader){
 
     reader=new ZXingBrowser.BrowserMultiFormatReader();
 
-    reader.decodeFromVideoElement(video,(result)=>{if(result)send(result.getText())});
+    reader.decodeFromVideoElement(video,(result)=>{if(result&&!stopped)send(result.getText())});
 
-   }else status.textContent='Kamera aktif, tetapi decoder barcode tidak tersedia. Gunakan input manual.';
+   }else status.textContent='Kamera aktif, decoder barcode tidak tersedia. Gunakan input manual.';
 
   }catch(e){
 
    const n=e&&e.name;
 
-   status.textContent=n==='NotAllowedError'?'Izin kamera ditolak. Klik ikon pengaturan/gembok di address bar, ubah Camera menjadi Allow, lalu muat ulang halaman.':n==='NotFoundError'?'Kamera tidak ditemukan pada perangkat.':n==='NotReadableError'?'Kamera sedang digunakan aplikasi lain.':n==='SecurityError'?'Akses kamera diblokir oleh kebijakan keamanan halaman.':'Gagal membuka kamera: '+(e.message||n||e);
+   status.textContent=n==='NotAllowedError'?'Izin kamera ditolak. Izinkan Camera pada pengaturan situs lalu muat ulang.':n==='NotFoundError'?'Kamera tidak ditemukan.':n==='NotReadableError'?'Kamera sedang digunakan aplikasi lain.':'Gagal membuka kamera: '+(e.message||n||e);
 
   }
 
  }
 
- document.getElementById('send').addEventListener('click',()=>send(manual.value.trim()));
+ document.getElementById('send').addEventListener('click',()=>{send(manual.value.trim());manual.value='';});
 
- document.getElementById('close').addEventListener('click',()=>{stop();window.close();});
+ document.getElementById('close').addEventListener('click',()=>{stop();status.textContent='Scanner ditutup.';window.close();});
 
  window.addEventListener('beforeunload',stop);
 
