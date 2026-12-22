@@ -14,61 +14,37 @@
 
 <style>
 
-:root{font-family:Inter,system-ui,-apple-system,sans-serif;color:#f5f4e8;background:#151a17}
+:root{font-family:Arial,system-ui,sans-serif;color:#f5f4e8;background:#151a17}
 
-*{box-sizing:border-box}
+*{box-sizing:border-box}body{margin:0;padding:16px;max-width:640px;margin-inline:auto}
 
-body{margin:0;padding:20px;max-width:640px;margin-inline:auto}
+.panel{background:#202820;border:1px solid #46513e;border-radius:20px;padding:18px;box-shadow:0 12px 36px #0004}
 
-.panel{background:#202820;border:1px solid #46513e;border-radius:20px;padding:20px;box-shadow:0 12px 36px #0004}
+h1{font-size:21px;margin:0 0 8px}p{color:#c5cbb8;line-height:1.5;font-size:14px}
 
-h1{font-size:21px;margin:0 0 8px}
+#reader{width:100%;overflow:hidden;border-radius:14px;background:#080b09;margin:12px 0}
 
-p{color:#c5cbb8;line-height:1.5;font-size:14px}
+#reader video{object-fit:cover!important}
 
-video{width:100%;max-height:58vh;object-fit:cover;background:#080b09;border-radius:14px;margin:12px 0}
+#status{font-size:13px;color:#d3d9c7;min-height:20px}
 
-button,input{width:100%;padding:13px 14px;border-radius:11px;border:1px solid #667354;font:inherit;margin-top:10px}
+#result{display:none;border-radius:14px;padding:16px;margin:12px 0;background:#173d2b;border:1px solid #48b879}
 
-button{background:#c8d17c;color:#202619;font-weight:700;border:0;cursor:pointer}
+#result.error{background:#482321;border-color:#d97870}
 
-input{background:#141a15;color:#fff}
+#result .headline{font-size:14px;font-weight:800;letter-spacing:.04em}
 
-.muted{font-size:12px;color:#bdc5b3;min-height:20px}
+#result .person{font-size:23px;font-weight:800;margin-top:7px;overflow-wrap:anywhere}
 
-.row{display:flex;gap:8px}.row button{flex:1}
+input,button{width:100%;padding:13px;border-radius:11px;border:1px solid #667354;font:inherit;margin-top:10px}
 
-.small{font-size:11px;color:#9ca68f}
+input{background:#141a15;color:white}button{background:#c8d17c;color:#202619;font-weight:700;border:0}
+
+.row{display:flex;gap:8px}.row button{flex:1}.small{font-size:11px;color:#9ca68f}
 
 </style>
 
-<script>
-
-/* iOS Chrome/Safari fallback: coba CDN utama, lalu CDN cadangan. */
-
-(function(){
-
-  function load(src, done){
-
-    var s=document.createElement('script');s.src=src;s.async=true;
-
-    s.onload=function(){done(true)};s.onerror=function(){s.remove();done(false)};
-
-    document.head.appendChild(s);
-
-  }
-
-  load('https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/umd/index.min.js',function(ok){
-
-    if(ok && window.ZXingBrowser) return;
-
-    load('https://unpkg.com/@zxing/browser@0.1.5/umd/index.min.js',function(){});
-
-  });
-
-})();
-
-</script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
 </head>
 
@@ -76,19 +52,19 @@ input{background:#141a15;color:#fff}
 
 <h1>Scanner Barcode LKS Cipasung</h1>
 
-<p>Arahkan kamera belakang ke QR/barcode peserta satu per satu. Scanner tetap menyala setelah setiap barcode terbaca.</p>
+<p>Arahkan kamera belakang ke QR/barcode peserta satu per satu. Scanner tetap aktif setelah setiap barcode terbaca.</p>
 
-<video id="video" autoplay muted playsinline></video>
+<div id="reader"></div>
 
-<div id="status" class="muted">Menyiapkan scanner...</div>
+<div id="status">Menyiapkan kamera dan decoder...</div>
 
-<div id="lastRead" class="muted">Belum ada barcode terbaca.</div>
+<div id="result" role="status" aria-live="polite"><div class="headline" id="resultHeadline"></div><div class="person" id="resultName"></div></div>
 
 <input id="manual" placeholder="Atau masukkan kode peserta secara manual" autocomplete="off">
 
 <div class="row"><button id="send">Kirim Kode Manual</button><button id="close" type="button">Tutup Scanner</button></div>
 
-<p class="small">Hasil absensi dan nama peserta akan ditampilkan pada aplikasi LKS. Scanner tetap aktif sampai ditutup.</p>
+<p class="small">Status “ABSEN BERHASIL” muncul di halaman ini setelah server aplikasi LKS mengonfirmasi kehadiran peserta.</p>
 
 </main>
 
@@ -96,175 +72,105 @@ input{background:#141a15;color:#fff}
 
 (function(){
 
- const params=new URLSearchParams(location.search), nonce=params.get('nonce')||'', parentOrigin=params.get('parentOrigin')||'';
+ const params=new URLSearchParams(location.search),nonce=params.get('nonce')||'',parentOrigin=params.get('parentOrigin')||'';
 
- const video=document.getElementById('video'), status=document.getElementById('status'), manual=document.getElementById('manual'), lastRead=document.getElementById('lastRead');
+ const statusEl=document.getElementById('status'),result=document.getElementById('result');
 
- let stream=null, reader=null, detectorTimer=null, stopped=false, scanBusy=false;
+ const headline=document.getElementById('resultHeadline'),person=document.getElementById('resultName');
 
- const lastSent=new Map();
+ const manual=document.getElementById('manual');
 
- function stop(){
+ let scanner=null,stopped=false,processing=false,lastCode='',lastAt=0;
 
-  stopped=true;
+ function showResult(type,title,name){
 
-  if(detectorTimer)clearInterval(detectorTimer);detectorTimer=null;
+  result.style.display='block';result.className=type==='error'?'error':'';
 
-  if(reader){try{reader.reset()}catch(e){}reader=null}
-
-  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
-
-  video.srcObject=null;
+  headline.textContent=title;person.textContent=name||'';
 
  }
 
- function send(code){
+ function sendCode(code){
 
-  code=String(code||'').trim();if(!code)return;
+  code=String(code||'').trim();if(!code||stopped||processing)return;
 
-  const now=Date.now(),previous=lastSent.get(code)||0;
+  const now=Date.now();if(code===lastCode&&now-lastAt<3000)return;
 
-  if(now-previous<2500)return;
+  lastCode=code;lastAt=now;processing=true;
 
-  lastSent.set(code,now);
-
-  lastRead.textContent='Kode terkirim: '+code+' — '+new Date().toLocaleTimeString('id-ID');
+  statusEl.textContent='Barcode terbaca. Menunggu konfirmasi absensi...';
 
   if(window.opener&&!window.opener.closed&&parentOrigin){
 
-   window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce,code},parentOrigin);
-
-   status.textContent='Kode dikirim. Arahkan kamera ke barcode peserta berikutnya.';
+   window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce:nonce,code:code},parentOrigin);
 
   }else{
 
-   manual.value=code;
+   statusEl.textContent='Aplikasi LKS tidak terhubung. Buka scanner melalui tombol Scan Barcode pada aplikasi.';
 
-   status.textContent='Aplikasi utama tidak terhubung. Kode tersedia pada kolom manual.';
-
-  }
-
- }
-
- async function startZXing(){
-
-  // Tunggu sesaat agar skrip CDN selesai dimuat pada koneksi/perangkat iOS yang lambat.
-
-  for(let i=0;i<30;i++){
-
-   if(window.ZXingBrowser&&window.ZXingBrowser.BrowserMultiFormatReader)break;
-
-   await new Promise(resolve=>setTimeout(resolve,200));
-
-  }
-
-  if(!window.ZXingBrowser||!window.ZXingBrowser.BrowserMultiFormatReader){
-
-   status.textContent='Kamera aktif, tetapi pustaka pembaca belum termuat. Periksa koneksi internet lalu muat ulang.';
-
-   return;
-
-  }
-
-  reader=new window.ZXingBrowser.BrowserMultiFormatReader();
-
-  try{
-
-   await reader.decodeFromVideoElement(video,(result)=>{
-
-    if(result&&!stopped&&!scanBusy){
-
-     scanBusy=true;send(result.getText());
-
-     setTimeout(()=>{scanBusy=false},900);
-
-    }
-
-   });
-
-   status.textContent='Kamera aktif. Siap memindai banyak barcode.';
-
-  }catch(e){
-
-   status.textContent='Gagal memulai pembaca barcode: '+(e.message||e);
+   processing=false;
 
   }
 
  }
+
+ window.addEventListener('message',function(event){
+
+  if(event.source!==window.opener||event.origin!==parentOrigin)return;
+
+  const d=event.data||{};if(d.type!=='LKS_ATTENDANCE_RESULT')return;
+
+  processing=false;
+
+  if(d.status==='success'){
+
+   showResult('success','ABSEN BERHASIL',String(d.name||'Peserta'));
+
+   statusEl.textContent='Silakan arahkan kamera ke barcode peserta berikutnya.';
+
+  }else{
+
+   showResult('error','ABSEN BELUM BERHASIL',String(d.message||'Terjadi kesalahan.'));
+
+   statusEl.textContent='Periksa barcode atau sesi absensi, lalu coba kembali.';
+
+  }
+
+ });
 
  async function start(){
 
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-
-   status.textContent='Browser tidak menyediakan akses kamera. Pastikan halaman dibuka melalui HTTPS.';return;
-
-  }
+  if(!window.Html5Qrcode){statusEl.textContent='Decoder belum termuat. Periksa koneksi internet, lalu muat ulang halaman.';return;}
 
   try{
 
-   stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}});
+   scanner=new Html5Qrcode('reader',{verbose:false});
 
-   video.srcObject=stream;await video.play();
+   const config={fps:10,qrbox:function(w,h){const s=Math.floor(Math.min(w,h)*0.78);return {width:s,height:s};},aspectRatio:1.0};
 
-   status.textContent='Kamera aktif. Memuat pembaca barcode...';
+   await scanner.start({facingMode:'environment'},config,function(decodedText){sendCode(decodedText);},function(){});
 
-   // Gunakan BarcodeDetector jika tersedia dan benar-benar mendukung format yang diperlukan.
-
-   if('BarcodeDetector' in window){
-
-    try{
-
-     const wanted=['qr_code','code_128','code_39','ean_13','ean_8'];
-
-     const supported=await window.BarcodeDetector.getSupportedFormats();
-
-     const formats=wanted.filter(x=>supported.includes(x));
-
-     if(formats.length){
-
-      const detector=new window.BarcodeDetector({formats});
-
-      detectorTimer=setInterval(async()=>{
-
-       if(stopped||video.readyState<2)return;
-
-       try{const codes=await detector.detect(video);if(codes.length)send(codes[0].rawValue)}catch(e){}
-
-      },300);
-
-      status.textContent='Kamera aktif. Siap memindai banyak barcode.';
-
-      return;
-
-     }
-
-    }catch(e){}
-
-   }
-
-   await startZXing();
+   statusEl.textContent='Kamera aktif. Siap memindai barcode.';
 
   }catch(e){
 
-   const n=e&&e.name;
-
-   status.textContent=n==='NotAllowedError'?'Izin kamera ditolak. Izinkan Camera pada pengaturan situs lalu muat ulang.':
-
-   n==='NotFoundError'?'Kamera tidak ditemukan.':
-
-   n==='NotReadableError'?'Kamera sedang digunakan aplikasi lain.':
-
-   'Gagal membuka kamera: '+(e.message||n||e);
+   statusEl.textContent='Gagal membuka kamera/decoder: '+(e&&e.message?e.message:String(e));
 
   }
 
  }
 
- document.getElementById('send').addEventListener('click',()=>{send(manual.value.trim());manual.value='';});
+ document.getElementById('send').addEventListener('click',function(){sendCode(manual.value);manual.value='';});
 
- document.getElementById('close').addEventListener('click',()=>{stop();status.textContent='Scanner ditutup.';window.close();});
+ document.getElementById('close').addEventListener('click',async function(){
 
- window.addEventListener('beforeunload',stop);
+  stopped=true;try{if(scanner&&scanner.isScanning)await scanner.stop();}catch(e){}
+
+  statusEl.textContent='Scanner ditutup.';window.close();
+
+ });
+
+ window.addEventListener('beforeunload',function(){try{if(scanner&&scanner.isScanning)scanner.stop();}catch(e){}});
 
  start();
 
