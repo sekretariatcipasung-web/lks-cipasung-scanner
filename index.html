@@ -13,82 +13,116 @@ html,body{margin:0;min-height:100%;background:var(--petrol);color:#fff;font:16px
 header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 h1{font-size:20px;line-height:1.2;margin:0;font-weight:800}
 p{margin:0;color:#c4dde2;font-size:14px}
-#reader{width:100%;min-height:240px;overflow:hidden;border-radius:18px;background:var(--deep);border:3px solid var(--gold)}
+#reader{width:100%;max-width:min(100%,44vh);max-width:min(100%,44dvh);margin:0 auto;aspect-ratio:1;flex:none;overflow:hidden;border-radius:18px;background:var(--deep);border:3px solid var(--gold);transition:border-color .15s,box-shadow .15s}
+#reader.hit{border-color:#5ee39a;box-shadow:0 0 0 5px #5ee39a66}
 #reader video{object-fit:cover!important;display:block}
-#status{font-weight:600;min-height:24px}
-#result{display:none;border-radius:14px;padding:14px 16px;background:#e0f3e8;color:#0d4f30}
-#result.error{background:#fdeae7;color:#8f2820}#result.duplicate{background:#fdf1d2;color:#704600}
-#result .headline{font-size:14px;font-weight:700}
-#result .person{font-size:23px;line-height:1.25;font-weight:800;margin-top:2px;overflow-wrap:anywhere}
-#result.error .person,#result.duplicate .person{font-size:16px;font-weight:600}
+#status{font-weight:600;min-height:24px;font-size:14px;text-align:center}
+.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.counts div{border-radius:12px;background:var(--deep);padding:6px 4px;text-align:center;font-size:12px;color:#c4dde2}
+.counts b{display:block;font-size:22px;line-height:1.2;color:#fff}
+#list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;flex:1;min-height:180px;max-height:34vh;overflow-y:auto}
+#list li{display:flex;gap:10px;align-items:center;border-radius:12px;padding:8px 12px;background:#e0f3e8;color:#0d4f30}
+#list li.wait{background:#e6f0f2;color:#054852}#list li.error{background:#fdeae7;color:#8f2820}#list li.duplicate{background:#fdf1d2;color:#704600}
+#list li.empty{background:transparent;color:#a9cad1;justify-content:center;font-size:14px;border:1px dashed #ffffff44}
+#list .ic{flex:none;width:24px;text-align:center;font-weight:800;font-size:18px}
+#list li.wait .ic{width:20px;height:20px;margin:0 2px;border:3px solid #05485233;border-top-color:#054852;border-radius:50%;animation:spin .7s linear infinite}
+#list .who{flex:1;min-width:0;overflow-wrap:anywhere}#list .who b{display:block;line-height:1.3}#list .who span{font-size:12.5px;line-height:1.35;display:block}
+#list time{font-size:12px;opacity:.75;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
 input,button{min-height:50px;border-radius:12px;font:inherit}
 input{flex:1;min-width:0;padding:0 14px;border:1px solid #ffffff55;background:var(--deep);color:#fff}
 input::placeholder{color:#a9cad1}
 button{padding:0 18px;border:0;background:var(--gold);color:var(--deep);font-weight:700;cursor:pointer;white-space:nowrap}
 #close{min-height:42px;padding:0 14px;background:transparent;color:#fff;border:1px solid #ffffff55}
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
-.row{display:flex;gap:8px}.small{margin-top:auto;font-size:13px}
+.row{display:flex;gap:8px}
 </style>
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body><main class="panel">
 <header><h1>Scanner Barcode LKS Cipasung</h1><button id="close" type="button">Tutup Scanner</button></header>
-<p>Arahkan kamera belakang ke QR/barcode peserta satu per satu. Scanner tetap aktif setelah setiap barcode terbaca.</p>
+<p>Arahkan kamera ke QR peserta bergantian. Tidak perlu menunggu konfirmasi untuk memindai kartu berikutnya.</p>
 <div id="reader"></div>
-<div id="result" role="status" aria-live="polite"><div class="headline" id="resultHeadline"></div><div class="person" id="resultName"></div></div>
-<div id="status">Menyiapkan kamera dan decoder...</div>
+<div id="status" role="status" aria-live="polite">Menyiapkan kamera dan decoder...</div>
+<div class="counts"><div><b id="nOk">0</b>Berhasil</div><div><b id="nWait">0</b>Diproses</div><div><b id="nBad">0</b>Perlu dicek</div></div>
+<ul id="list" aria-label="Daftar hasil scan"><li class="empty">Hasil scan akan tampil di sini.</li></ul>
 <div class="row"><input id="manual" aria-label="Kode peserta manual" placeholder="Atau ketik kode peserta" autocomplete="off" autocapitalize="characters"><button id="send" type="button">Kirim</button></div>
-<p class="small">Status “Absen berhasil” muncul setelah server aplikasi LKS mengonfirmasi kehadiran peserta.</p>
 </main>
 <script>
 (function(){
  const params=new URLSearchParams(location.search),nonce=params.get('nonce')||'',parentOrigin=params.get('parentOrigin')||'';
- const statusEl=document.getElementById('status'),result=document.getElementById('result');
- const headline=document.getElementById('resultHeadline'),person=document.getElementById('resultName');
- const manual=document.getElementById('manual');
- let scanner=null,stopped=false,processing=false,lastCode='',lastAt=0;
- function showResult(type,title,name){
-  result.style.display='block';result.className=type==='success'?'':type;if(navigator.vibrate)navigator.vibrate(type==='success'?80:[60,60,60]);
-  headline.textContent=title;person.textContent=name||'';
+ const $=id=>document.getElementById(id);
+ const statusEl=$('status'),reader=$('reader'),list=$('list'),manual=$('manual');
+ let scanner=null,stopped=false,hitTimer=null;
+ const items=new Map();   // kode -> {code,state,li,sentAt,seenAt}
+ const waiting=[];        // urutan kirim, untuk mencocokkan jawaban server
+ function connected(){return !!(window.opener&&!window.opener.closed&&parentOrigin);}
+ function render(it,state,title,note){
+  it.state=state;it.li.className=state==='success'?'':state;
+  it.li.children[0].textContent=state==='success'?'✓':state==='duplicate'?'!':state==='error'?'✕':'';
+  it.li.children[1].children[0].textContent=title;
+  it.li.children[1].children[1].textContent=note;
+  count();
  }
- function sendCode(code){
-  code=String(code||'').trim();if(!code||stopped||processing)return;
-  const now=Date.now();if(code===lastCode&&now-lastAt<3000)return;
-  lastCode=code;lastAt=now;processing=true;
-  statusEl.textContent='Barcode terbaca. Menunggu konfirmasi absensi...';
-  if(window.opener&&!window.opener.closed&&parentOrigin){
-   window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce:nonce,code:code},parentOrigin);
-  }else{
-   statusEl.textContent='Aplikasi LKS tidak terhubung. Buka scanner melalui tombol Scan Barcode pada aplikasi.';
-   processing=false;
+ function count(){
+  let ok=0,wait=0,bad=0;
+  items.forEach(it=>{if(it.state==='success')ok++;else if(it.state==='wait')wait++;else bad++;});
+  $('nOk').textContent=ok;$('nWait').textContent=wait;$('nBad').textContent=bad;
+ }
+ function flash(){reader.classList.add('hit');clearTimeout(hitTimer);hitTimer=setTimeout(()=>reader.classList.remove('hit'),250);}
+ function sendCode(code,typed){
+  code=String(code||'').trim();if(!code||stopped)return;
+  const now=Date.now();let it=items.get(code);
+  if(it){
+   const away=now-it.seenAt>2000;it.seenAt=now;
+   // Hanya kode yang gagal yang dikirim ulang, setelah kartunya sempat menjauh dari kamera.
+   if(it.state!=='error'||(!away&&!typed)){if(away||typed){list.prepend(it.li);list.scrollTop=0;statusEl.textContent='Kode ini sudah ada di daftar.';}return;}
   }
+  if(!connected()){statusEl.textContent='Aplikasi LKS tidak terhubung. Buka scanner melalui tombol Scan Barcode pada aplikasi.';return;}
+  if(!it){
+   const li=document.createElement('li');
+   li.innerHTML='<i class="ic" style="font-style:normal"></i><div class="who"><b></b><span></span></div><time></time>';
+   it={code:code,li:li,seenAt:now};items.set(code,it);
+   const empty=list.querySelector('.empty');if(empty)empty.remove();
+  }
+  it.li.children[2].textContent=new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  list.prepend(it.li);list.scrollTop=0;
+  render(it,'wait','Sedang diproses...',code);
+  it.sentAt=now;waiting.push(it);
+  flash();if(navigator.vibrate)navigator.vibrate(60);
+  statusEl.textContent='Terbaca. Lanjutkan ke kartu berikutnya.';
+  window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce:nonce,code:code},parentOrigin);
  }
  window.addEventListener('message',function(event){
   if(event.source!==window.opener||event.origin!==parentOrigin)return;
   const d=event.data||{};if(d.type!=='LKS_ATTENDANCE_RESULT')return;
-  processing=false;
-  if(d.status==='success'){
-   showResult('success','Absen berhasil',String(d.name||'Peserta'));
-   statusEl.textContent='Silakan arahkan kamera ke barcode peserta berikutnya.';
-  }else{
-   showResult(d.status==='duplicate'?'duplicate':'error',d.status==='duplicate'?'Sudah tercatat hadir':'Absen belum berhasil',String(d.message||'Terjadi kesalahan.'));
-   statusEl.textContent='Periksa barcode atau sesi absensi, lalu coba kembali.';
-  }
+  // Aplikasi baru menyertakan kode; versi lama menjawab sesuai urutan kirim.
+  const i=d.code?waiting.findIndex(x=>x.code===String(d.code)):0;
+  const it=waiting[i];if(!it)return;waiting.splice(i,1);
+  if(d.status==='success')render(it,'success',String(d.name||'Peserta'),'Absen berhasil');
+  else if(d.status==='duplicate')render(it,'duplicate',String(d.name||'Sudah tercatat hadir'),String(d.message||it.code));
+  else render(it,'error','Absen belum berhasil',String(d.message||'Terjadi kesalahan.')+' ('+it.code+')');
  });
+ setInterval(function(){
+  const now=Date.now();
+  waiting.forEach(it=>{if(now-it.sentAt>30000)it.li.children[1].children[0].textContent='Belum ada jawaban, periksa aplikasi';});
+ },5000);
  async function start(){
   if(!window.Html5Qrcode){statusEl.textContent='Decoder belum termuat. Periksa koneksi internet, lalu muat ulang halaman.';return;}
   try{
-   scanner=new Html5Qrcode('reader',{verbose:false});
-   const config={fps:10,qrbox:function(w,h){const s=Math.floor(Math.min(w,h)*0.78);return {width:s,height:s};},aspectRatio:1.0};
+   scanner=new Html5Qrcode('reader',{verbose:false,experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
+   const config={fps:20,disableFlip:true,qrbox:function(w,h){const s=Math.floor(Math.min(w,h)*0.82);return {width:s,height:s};},aspectRatio:1.0};
    await scanner.start({facingMode:'environment'},config,function(decodedText){sendCode(decodedText);},function(){});
-   statusEl.textContent='Kamera aktif. Siap memindai barcode.';
+   statusEl.textContent='Kamera aktif. Siap memindai.';
   }catch(e){
    statusEl.textContent='Gagal membuka kamera/decoder: '+(e&&e.message?e.message:String(e));
   }
  }
- document.getElementById('send').addEventListener('click',function(){sendCode(manual.value);manual.value='';});
- manual.addEventListener('keydown',function(e){if(e.key==='Enter'){sendCode(manual.value);manual.value='';}});
- document.getElementById('close').addEventListener('click',async function(){
+ function sendManual(){sendCode(manual.value,true);manual.value='';}
+ $('send').addEventListener('click',sendManual);
+ manual.addEventListener('keydown',function(e){if(e.key==='Enter')sendManual();});
+ $('close').addEventListener('click',async function(){
+  if(waiting.length&&!confirm(waiting.length+' scan masih diproses. Tutup scanner?'))return;
   stopped=true;try{if(scanner&&scanner.isScanning)await scanner.stop();}catch(e){}
   statusEl.textContent='Scanner ditutup.';window.close();
  });
