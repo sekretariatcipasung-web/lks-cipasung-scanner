@@ -14,9 +14,18 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 h1{font-size:20px;line-height:1.2;margin:0;font-weight:800}
 p{margin:0;color:#c4dde2;font-size:14px}
 #reader{position:relative;width:100%;max-width:min(100%,44vh);max-width:min(100%,44dvh);margin:0 auto;aspect-ratio:1;flex:none;overflow:hidden;border-radius:18px;background:var(--deep);border:3px solid var(--gold)}
-#reader.hit{border-color:#5ee39a;box-shadow:0 0 0 5px #5ee39a66}
 #reader video{width:100%;height:100%;object-fit:cover;display:block}
-#reader:after{content:"";position:absolute;inset:14%;border:2px solid #ffffffcc;border-radius:14px;pointer-events:none}
+#reader:after{content:"";position:absolute;inset:14%;border:3px solid #ffffffcc;border-radius:14px;pointer-events:none}
+#reader.hit{border-color:#00ff6a;box-shadow:0 0 0 7px #00ff6a,0 0 34px 12px #00ff6acc}
+#reader.hit:after{inset:8px;border:10px solid #00ff6a;box-shadow:inset 0 0 40px #00ff6a}
+#tanda{position:absolute;inset:0;z-index:2;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px;text-align:center;background:#00b84a59}
+#tanda i{display:grid;place-items:center;width:96px;height:96px;border-radius:50%;background:#00c853;border:5px solid #fff;font:800 56px/1 system-ui;font-style:normal;animation:muncul .22s ease-out}
+#tanda b{max-width:100%;border-radius:12px;padding:6px 14px;background:#00391a;font-size:20px;line-height:1.3;overflow-wrap:anywhere}
+#reader.hit #tanda,#reader.ulang #tanda{display:flex}
+#reader.ulang{border-color:#ffc400;box-shadow:0 0 0 7px #ffc400}
+#reader.ulang:after{inset:8px;border:10px solid #ffc400}
+#reader.ulang #tanda{background:#b7800059}#reader.ulang #tanda i{background:#e6a100}#reader.ulang #tanda b{background:#4a3400}
+@keyframes muncul{from{transform:scale(.4)}to{transform:scale(1)}}
 #status{font-weight:600;min-height:24px;font-size:14px;text-align:center}
 .counts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .counts div{border-radius:12px;background:var(--deep);padding:6px 4px;text-align:center;font-size:12px;color:#c4dde2}
@@ -43,7 +52,7 @@ button{padding:0 18px;border:0;background:var(--gold);color:var(--deep);font-wei
 <body><main class="panel">
 <header><h1>Scanner Barcode LKS Cipasung</h1><button id="close" type="button">Tutup Scanner</button></header>
 <p>Arahkan kamera ke QR peserta bergantian. Tidak perlu menunggu konfirmasi untuk memindai kartu berikutnya.</p>
-<div id="reader"><video id="video" playsinline muted autoplay></video></div>
+<div id="reader"><video id="video" playsinline muted autoplay></video><div id="tanda" aria-hidden="true"><i id="tandaIkon"></i><b id="tandaTeks"></b></div></div>
 <div id="status" role="status" aria-live="polite">Menyiapkan kamera dan decoder...</div>
 <div class="counts"><div><b id="nOk">0</b>Berhasil</div><div><b id="nWait">0</b>Diproses</div><div><b id="nBad">0</b>Perlu dicek</div></div>
 <ul id="list" aria-label="Daftar hasil scan"><li class="empty">Hasil scan akan tampil di sini.</li></ul>
@@ -104,14 +113,18 @@ button{padding:0 18px;border:0;background:var(--gold);color:var(--deep);font-wei
   if(res&&res.error&&/sesi|login/i.test(res.error))statusEl.textContent='Sesi login berakhir. Tutup scanner, login ulang, lalu buka lagi.';
   busy=false;kirim();
  }
- function flash(){reader.classList.add('hit');clearTimeout(hitTimer);hitTimer=setTimeout(()=>reader.classList.remove('hit'),250);}
+ function flash(kelas,ikon,teks){
+  $('tandaIkon').textContent=ikon;$('tandaTeks').textContent=teks;
+  reader.classList.remove('hit','ulang');void reader.offsetWidth;reader.classList.add(kelas);
+  clearTimeout(hitTimer);hitTimer=setTimeout(()=>reader.classList.remove('hit','ulang'),900);
+ }
  function sendCode(code,typed){
   code=String(code||'').trim();if(!code||stopped)return;
   const now=Date.now();let it=items.get(code);
   if(it){
    const away=now-it.seenAt>2000;it.seenAt=now;
    // Hanya kode yang gagal yang dikirim ulang, setelah kartunya sempat menjauh dari kamera.
-   if(it.state!=='error'||(!away&&!typed)){if(away||typed){list.prepend(it.li);list.scrollTop=0;statusEl.textContent='Kode ini sudah ada di daftar.';}return;}
+   if(it.state!=='error'||(!away&&!typed)){if(away||typed){list.prepend(it.li);list.scrollTop=0;statusEl.textContent='Kode ini sudah ada di daftar.';flash('ulang','!','Sudah discan');}return;}
   }
   const tab=window.opener&&!window.opener.closed&&parentOrigin;
   if(!langsung&&!tab){statusEl.textContent='Aplikasi LKS tidak terhubung. Buka scanner melalui tombol pada aplikasi.';return;}
@@ -124,7 +137,7 @@ button{padding:0 18px;border:0;background:var(--gold);color:var(--deep);font-wei
   it.li.children[2].textContent=new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
   list.prepend(it.li);list.scrollTop=0;
   render(it,'wait',nama[code]||'Terbaca','Menyimpan...');
-  flash();if(navigator.vibrate)navigator.vibrate(60);
+  flash('hit','✓',nama[code]||'Terbaca');if(navigator.vibrate)navigator.vibrate(60);
   statusEl.textContent='Terbaca. Lanjutkan ke kartu berikutnya.';
   if(langsung){antre.push(it);kirim();}
   else{waiting.push(it);window.opener.postMessage({type:'LKS_BARCODE_RESULT',nonce:nonce,code:code},parentOrigin);}
